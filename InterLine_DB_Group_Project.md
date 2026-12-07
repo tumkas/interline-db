@@ -58,10 +58,10 @@ Key scenarios:
 | FR-01 | Create | Register a passenger. The identity document `(document_type, document_issuing_country, document_number)` must be unique. Email is optional, so that children can be registered. | Passenger, ticket agent | Q1 |
 | FR-02 | Read | Find trips between two cities on a given date and show the carrier, the coach model, its amenities and the lowest fare valid at the moment. | Passenger | Q2 |
 | FR-03 | Read | Show the seats that are free on a trip for the requested legs `[board_leg_seq, alight_leg_seq]`. A seat that is taken only on other legs is free. Expired holds are ignored. | Passenger | Q3 |
-| FR-04 | Create | Make a booking in one transaction: create the booking, issue tickets with the price fixed at that moment, reserve the seat on every leg and record the payment. | Passenger, payment service | TX-1 |
+| FR-04 | Create | Make a booking in one transaction: release expired holds on the trip, create the booking, issue tickets with the price fixed at that moment, reserve the seat on every leg and record the payment. | Passenger, payment service | TX-1 |
 | FR-05 | Update | Change the validity period of a fare (`effective_from`, `effective_to`) so that fares of the same segment, tier and class do not overlap. | Pricing manager | Q5 |
 | FR-06 | Update | Record the actual departure and arrival time of every leg. | Dispatcher, GPS service | Q4 |
-| FR-07 | Delete | Delete unpaid `PENDING` bookings whose hold time has passed, if they have no successful payment and no tickets. | Background job | Q6 |
+| FR-07 | Delete | Remove unpaid `PENDING` bookings whose hold time has passed: delete their reserved tickets, which frees the seats, and then the bookings themselves if no payments refer to them. | Background job | Q6 |
 | FR-08 | Analytics | Compute the load factor of every leg of a route and rank the legs starting from the busiest one. | Operations analyst | Q7 |
 | FR-09 | Analytics | Show the arrival delay on every leg, its change compared with the previous leg, and whether the leg is within the 10-minute limit. | Dispatch manager | Q8 |
 | FR-10 | Analytics | Show ticket sales, refunds, the refund rate and the share of net revenue by carrier and route. | Finance analyst | Q9 |
@@ -74,10 +74,10 @@ Key scenarios:
 |---|---|
 | Performance | Trip search (Q2) and the seat map (Q3) are the most frequent queries and must stay fast when the ticket history grows. Our target is under 50 ms for 95% of requests with about a million tickets; we did not measure it on such a volume. These queries are supported by 12 indexes, some of them partial (`WHERE`) or covering (`INCLUDE`), for example `idx_route_stops_stop`, `idx_trips_route_dep`, `idx_tickets_trip_status` and `idx_bookings_pending_exp`. |
 | Multi-user access | Simultaneous purchases must not sell one seat twice on overlapping legs, and a coach or a driver must not be on two trips at the same time. The first rule is guaranteed by `PRIMARY KEY (trip_id, leg_seq, seat_id)` in `seat_allocations`. TX-1 also takes `SELECT ... FOR SHARE` on the trip, and the scheduling and refund triggers lock the rows they check with `FOR UPDATE`, always in the same order. |
-| Money | All amounts are integers in minor units (`*_cents`), so there are no rounding errors. A ticket keeps the price at which it was sold. The booking total is not stored but computed in the view `v_booking_financial_summary`. Composite foreign keys `(booking_id, currency_code)` do not allow tickets or payments in a currency other than the booking currency. `payments` is used as a ledger: a refund is a new row, and existing rows are not changed. |
+| Money | All amounts are integers in minor units (`*_cents`), so there are no rounding errors. A ticket keeps the price at which it was sold. The booking total is not stored but computed in the view `v_booking_financial_summary`. Composite foreign keys `(booking_id, currency_code)` do not allow tickets or payments in a currency other than the booking currency. `payments` is a ledger: a refund is a new row. A trigger forbids deleting payments and changing anything except the status of a payment that is still `INITIATED`. |
 | Data volume | Reference tables (`cities`, `stops`, `coach_models`, `amenities`) change rarely and are mostly read. `tickets`, `seat_allocations` and `payments` get most of the writes. Seat occupancy is kept in a separate table `seat_allocations` with four short columns and without cancelled tickets, so the seat map query does not read the ticket history. |
-| Protection of history | Foreign keys with `ON DELETE RESTRICT` do not allow deleting a carrier, route, trip, tariff, booking or ticket that other rows refer to. For example, a trip leg cannot be deleted while a ticket refers to it. |
-| Maintainability | Rules that involve several tables are implemented as seven triggers, one rule per trigger. Only standard PostgreSQL features are used, with no extensions. The normal form of every table is described in section 1.7. |
+| Protection of history | Foreign keys with `ON DELETE RESTRICT` do not allow deleting a carrier, route, trip or tariff that other rows refer to, a booking that has tickets or payments, or a ticket that has payments. For example, a trip leg cannot be deleted while a ticket refers to it. |
+| Maintainability | Rules that involve several tables are implemented as nine triggers, one rule per trigger. Only standard PostgreSQL features are used, with no extensions. The normal form of every table is described in section 1.7. |
 
 ### 1.4. Preliminary Database Schema
 
@@ -119,10 +119,11 @@ Problems of the draft:
    - The route, the coach and the driver of a trip belong to the same carrier.
    - While a trip is scheduled, boarding or on the road, its route must be active, its coach must have the status `ACTIVE`, and its driver must be active with a license valid until the arrival date.
    - A coach or a driver cannot be assigned to two non-cancelled trips whose intervals `[scheduled_departure_at, scheduled_arrival_at)` overlap.
-   - A trip on a route with K stops consists of K - 1 legs (`trip_legs`, `leg_seq = 1..K-1`). A leg connects two different stops, and its scheduled arrival is later than its scheduled departure.
+   - A trip on a route with K stops consists of K - 1 legs (`trip_legs`, `leg_seq = 1..K-1`). Leg k goes from stop k to stop k + 1 of the route, and its scheduled arrival is later than its scheduled departure.
 6. Passengers, bookings and tickets
    - A passenger is identified by `(document_type, document_issuing_country, document_number)`. Email is optional. If it is given, it is unique regardless of letter case.
    - A booking has exactly one buyer and one currency. A confirmed booking has one or more tickets, all of them in the booking currency.
+   - An unpaid booking has the status `PENDING` and holds its seats with `RESERVED` tickets until `expires_at`. After this time the hold does not count: the seats are shown as free, and the reserved tickets are deleted by the next purchase on the same trip or by the background job.
    - A ticket gives one passenger one seat on one trip for consecutive legs from `board_leg_seq` to `alight_leg_seq` (`1 ≤ board_leg_seq ≤ alight_leg_seq`).
    - The seat of a ticket must belong to the model of the trip's coach. The seat class of the ticket must match the seat (`seats.is_extra_legroom`). The tariff must be for the same route, the same stops (`from_stop_seq = board_leg_seq`, `to_stop_seq = alight_leg_seq + 1`), tier, class and currency.
    - For every `(trip_id, leg_seq, seat_id)` there is at most one active ticket (`RESERVED`, `ISSUED` or `BOARDED`). When a ticket is cancelled or refunded, its seat becomes free at once.
@@ -130,6 +131,7 @@ Problems of the draft:
    - A payment is a `CHARGE` or a `REFUND` for one booking, in the booking currency. `provider_tx_id` is unique, so the same transaction of the payment provider cannot be recorded twice.
    - A refund for a ticket must refer to a ticket of the same booking.
    - The sum of successful refunds of a booking cannot be greater than the sum of its successful charges.
+   - Payments are never deleted. A payment can be changed only while it is `INITIATED`, and only its status and processing time can change.
 
 ### 1.6. Formalization of Constraints
 
@@ -194,6 +196,7 @@ Neither `amenity_code` nor `cert_code` is functionally determined by `model_id`,
 1. Inclusion and consistency:
    - `tickets(trip_id, board_leg_seq)` and `tickets(trip_id, alight_leg_seq)` must exist in `trip_legs(trip_id, leg_seq)`.
    - `seat_allocations(ticket_id, trip_id, seat_id)` must exist in `tickets(ticket_id, trip_id, seat_id)`, and `leg_seq` must be within `[board_leg_seq, alight_leg_seq]` of that ticket.
+   - For leg k of a trip, `trip_legs.from_stop_id` and `trip_legs.to_stop_id` equal `route_stops.stop_id` for `stop_seq = k` and `stop_seq = k + 1` on the route of the trip.
    - The model of a ticket's seat equals the model of the coach of the ticket's trip.
    - For a trip, the carrier of the route, the carrier of the coach and the carrier of the driver are the same.
 2. No overlaps in time:
@@ -201,6 +204,8 @@ Neither `amenity_code` nor `cert_code` is functionally determined by `model_id`,
    - The same rule holds for the validity periods of tariffs with equal `(route_id, from_stop_seq, to_stop_seq, fare_tier, seat_class, currency_code)`.
 3. Refund limit:
    - `∀ b ∈ bookings`: the sum of `amount_cents` over successful `REFUND` payments of `b` ≤ the sum of `amount_cents` over successful `CHARGE` payments of `b`.
+4. Payments are a ledger:
+   - No row of `payments` is deleted, and a row does not change after its status becomes `SUCCEEDED` or `FAILED`.
 
 ### 1.7. Normalization
 
@@ -263,7 +268,7 @@ The first two anomalies are reproduced by the script. The failing `INSERT` of th
 
 ### 1.9. SQL DDL
 
-The full script is [`sql/01_schema_ddl.sql`](sql/01_schema_ddl.sql). It creates the schema `interline` with 21 tables, 7 trigger functions with their triggers, 12 indexes (plus a unique index on the passenger email) and 2 views. The tables, indexes and views are listed below. The trigger functions are long, so here we only describe them; their code is in the script.
+The full script is [`sql/01_schema_ddl.sql`](sql/01_schema_ddl.sql). It creates the schema `interline` with 21 tables, 9 trigger functions with their triggers, 12 indexes (plus a unique index on the passenger email) and 2 views. The tables, indexes and views are listed below. The trigger functions are long, so here we only describe them; their code is in the script.
 
 ```sql
 DROP SCHEMA IF EXISTS interline CASCADE;
@@ -627,14 +632,16 @@ Triggers defined in the script:
 1. `trg_validate_route_stop_monotonicity`: the distance and the time offsets of a route stop must be greater than those of the previous stop and smaller than those of the next one.
 2. `trg_validate_tariff_no_overlap`: rejects a tariff whose period `[effective_from, effective_to)` overlaps another tariff with the same route, stops, tier, seat class and currency.
 3. `trg_validate_trip_scheduling`: locks the coach and the driver rows (`FOR UPDATE`) and checks that the route, the coach and the driver belong to one carrier, that the route, the coach and the driver are active, that the license does not expire before the arrival, and that the coach and the driver have no other trip at the same time. It also rejects replacing the coach with a coach of another model while the trip has active tickets.
-4. `trg_validate_ticket_integrity`: the seat must belong to the model of the trip's coach, `seat_class` must match `seats.is_extra_legroom`, and the tariff must match the route of the trip, the legs, the tier, the seat class and the currency of the ticket.
-5. `trg_release_seats_on_ticket_cancel`: deletes the `seat_allocations` rows of a ticket when its status changes to `CANCELLED` or `REFUNDED`.
-6. `trg_validate_seat_allocation`: an allocation can be created only for an active ticket and only for a leg within `[board_leg_seq, alight_leg_seq]`.
-7. `trg_validate_refund_cap`: locks the booking row and rejects a successful refund if the refunds of the booking would exceed its successful charges.
+4. `trg_validate_trip_leg_stops`: leg k of a trip must go from stop k to stop k + 1 of the trip's route. A leg that the route does not have is rejected.
+5. `trg_validate_ticket_integrity`: the seat must belong to the model of the trip's coach, `seat_class` must match `seats.is_extra_legroom`, and the tariff must match the route of the trip, the legs, the tier, the seat class and the currency of the ticket.
+6. `trg_release_seats_on_ticket_cancel`: deletes the `seat_allocations` rows of a ticket when its status changes to `CANCELLED` or `REFUNDED`.
+7. `trg_validate_seat_allocation`: an allocation can be created only for an active ticket and only for a leg within `[board_leg_seq, alight_leg_seq]`.
+8. `trg_validate_refund_cap`: locks the booking row and rejects a successful refund if the refunds of the booking would exceed its successful charges.
+9. `trg_protect_payment_ledger`: rejects deleting a payment and changing a payment that is already `SUCCEEDED` or `FAILED`. For an `INITIATED` payment only the status and `processed_at` can change.
 
 ### 1.10. SQL DML
 
-The file [`sql/03_queries_dml.sql`](sql/03_queries_dml.sql) contains ten queries: six for creating, reading, updating and deleting data (Q1-Q6) and four analytical ones (Q7-Q10). The results below were obtained on the test data from [`sql/02_seed_data.sql`](sql/02_seed_data.sql), with the scripts run in the order 01, 02, 03.
+The file [`sql/03_queries_dml.sql`](sql/03_queries_dml.sql) contains ten queries: six for creating, reading, updating and deleting data (Q1-Q6) and four analytical ones (Q7-Q10). Q6 consists of two statements. The results below were obtained on the test data from [`sql/02_seed_data.sql`](sql/02_seed_data.sql), with the scripts run in the order 01, 02, 03.
 
 #### Q1. Register a passenger (create)
 
@@ -734,7 +741,7 @@ Result: two trips from Moscow to Saint Petersburg on December 1, both on route M
 
 - Requirement: FR-03
 - User: passenger who is choosing a seat
-- Why it is needed: the seat map must show seats that are free on the requested legs, even if they are taken on other legs. The example asks for legs 2-3 of trip 102 (Tver → Saint Petersburg). The query checks that the trip is open for sale and that both legs exist, and leaves out seats that have an allocation of an active ticket on leg 2 or 3. Holds of `PENDING` bookings that have expired are ignored. Seats are sorted by the number inside the seat code, so that `10A` comes after `2A`.
+- Why it is needed: the seat map must show seats that are free on the requested legs, even if they are taken on other legs. The example asks for legs 2-3 of trip 102 (Tver → Saint Petersburg). The query checks that the trip is open for sale and that both legs exist, and leaves out seats that have an allocation of an active ticket on leg 2 or 3. Holds of `PENDING` bookings that have expired are ignored; the test data has one such hold, on seat 2C. Seats are sorted by the number inside the seat code, so that `10A` comes after `2A`.
 
 ```sql
 SELECT
@@ -768,7 +775,7 @@ ORDER BY s.deck_number,
          s.seat_number;
 ```
 
-Result: 7 seats, `1A, 1B, 1C, 1D, 2B, 2C, 2D`. Seat 2B is taken only on leg 1 (by Mikhail), so it is offered. Seat 2A is taken on legs 2-3 (by Ivan), so it is not.
+Result: 7 seats, `1A, 1B, 1C, 1D, 2B, 2C, 2D`. Seat 2B is taken only on leg 1 (by Mikhail), so it is offered. Seat 2C has an expired hold on legs 2-3 (booking `IL-2026-F6006`), so it is offered too. Seat 2A is taken on legs 2-3 (by Ivan), so it is not.
 
 #### Q4. Record the actual time of a leg (update)
 
@@ -804,21 +811,27 @@ RETURNING tariff_id, route_id, from_stop_seq, to_stop_seq, price_cents, effectiv
 
 Result: tariff 6 (`price_cents = 240000`) now ends at `2026-12-20 00:00+03`.
 
-#### Q6. Delete expired unpaid bookings (delete)
+#### Q6. Remove expired unpaid bookings (delete)
 
 - Requirement: FR-07
 - User: background job
-- Why it is needed: bookings that were started and never paid should not pile up. The query uses the partial index `idx_bookings_pending_exp`. The two `NOT EXISTS` conditions make sure that a booking with a successful payment or with tickets is never deleted.
+- Why it is needed: an unpaid booking holds its seats only until `expires_at`. The first statement deletes the reserved tickets of expired holds. Their rows in `seat_allocations` are deleted with them (`ON DELETE CASCADE`), so the seats really become free. The second statement deletes the expired bookings that have no tickets and no payments left. A booking with a payment attempt is kept, because `payments` refers to it. The background job runs both statements in one transaction; the expired bookings are found through the partial index `idx_bookings_pending_exp`.
 
 ```sql
+DELETE FROM tickets tk
+USING bookings b
+WHERE b.booking_id = tk.booking_id
+  AND tk.ticket_status = 'RESERVED'
+  AND b.booking_status = 'PENDING'
+  AND b.expires_at <= NOW()
+RETURNING tk.ticket_id, b.booking_reference, tk.trip_id, tk.seat_id, tk.board_leg_seq, tk.alight_leg_seq;
+
 DELETE FROM bookings b
 WHERE b.booking_status = 'PENDING'
   AND b.expires_at <= NOW()
   AND NOT EXISTS (
       SELECT 1 FROM payments p
       WHERE p.booking_id = b.booking_id
-        AND p.payment_type = 'CHARGE'
-        AND p.payment_status = 'SUCCEEDED'
   )
   AND NOT EXISTS (
       SELECT 1 FROM tickets tk
@@ -827,7 +840,7 @@ WHERE b.booking_status = 'PENDING'
 RETURNING b.booking_id, b.booking_reference, b.expires_at;
 ```
 
-Result: 0 rows, because the test data has no expired `PENDING` bookings.
+Result: the first statement deletes ticket 8 (seat 2C, legs 2-3 of trip 102), and the second one deletes booking `IL-2026-F6006`.
 
 #### Q7. Load factor of every leg (analytical)
 
@@ -1060,15 +1073,15 @@ The table shows the rows of `seat_allocations` for seats 2A and 2B of trip 102 a
 | Seat | Leg 1: Moscow → Tver | Leg 2: Tver → Veliky Novgorod | Leg 3: Veliky Novgorod → Saint Petersburg |
 |---|---|---|---|
 | 2A (`seat_id = 5`) | ticket 3, Elena Sokolova | ticket 5, Ivan Petrov | ticket 5, Ivan Petrov |
-| 2B (`seat_id = 6`) | free: ticket 4 was refunded in TX-2 | ticket 8, Maria Ivanova (TX-1) | ticket 8, Maria Ivanova (TX-1) |
+| 2B (`seat_id = 6`) | free: ticket 4 was refunded in TX-2 | ticket 9, Maria Ivanova (TX-1) | ticket 9, Maria Ivanova (TX-1) |
 
 An attempt to sell seat 2A to one more passenger for legs 1-2 fails on the primary key `(trip_id, leg_seq, seat_id)` with the error 23505 (`duplicate key value`), and the whole transaction is rolled back.
 
 #### TX-1. Booking a seat for several legs with payment
 
-- Steps: (1) `SELECT ... FOR SHARE` on the trip, so that it cannot be cancelled or get another coach while the booking is being made; (2) `INSERT INTO bookings`; (3) `INSERT INTO tickets` with the price copied from the tariff; (4) `INSERT INTO seat_allocations`, one row for every leg from `generate_series(board_leg_seq::INT, alight_leg_seq::INT)`; (5) `INSERT INTO payments` with the type `CHARGE`.
+- Steps: (1) `SELECT ... FOR SHARE` on the trip, so that it cannot be cancelled or get another coach while the booking is being made; (2) `DELETE` of the reserved tickets on this trip whose hold has expired (the same rule as in Q6), so that an expired hold cannot block the purchase; (3) `INSERT INTO bookings`; (4) `INSERT INTO tickets` with the price copied from the tariff; (5) `INSERT INTO seat_allocations`, one row for every leg from `generate_series(board_leg_seq::INT, alight_leg_seq::INT)`; (6) `INSERT INTO payments` with the type `CHARGE`.
 - Why these boundaries: the booking, the reservation of every leg and the payment record make sense only together. The payment provider authorizes the charge before the commit, and the unique `provider_tx_id` protects from recording it twice.
-- Without a transaction: if step 4 fails on leg 3 because another buyer already has this seat (SQLSTATE 23505), we would be left with a booking and a ticket whose seat is reserved only on some legs. The other legs could then be sold to someone else. A failure before step 5 would leave tickets without a payment.
+- Without a transaction: if step 5 fails on leg 3 because another buyer already has this seat (SQLSTATE 23505), we would be left with a booking and a ticket whose seat is reserved only on some legs. The other legs could then be sold to someone else. A failure before step 6 would leave tickets without a payment.
 
 #### TX-2. Returning one ticket of a booking
 
@@ -1084,7 +1097,7 @@ An attempt to sell seat 2A to one more passenger for legs 1-2 fails on the prima
 
 ### 1.12. User Interface
 
-We did not build a user interface; the assignment allows this. Instead we checked the constraints by hand. After running the scripts 01-05 we tried eight operations that the database must reject. All eight fail with the expected error.
+We did not build a user interface; the assignment allows this. Instead we wrote a script with operations that the database must reject, [`sql/06_constraint_checks.sql`](sql/06_constraint_checks.sql). It is run after the scripts 01-05. Every operation is executed by a small procedure that expects an error. If the expected error comes, the script prints it as a notice; if the operation is accepted, the script itself fails. All twelve operations are rejected.
 
 | Test | What we tried | Error returned by PostgreSQL |
 |---|---|---|
@@ -1096,6 +1109,10 @@ We did not build a user interface; the assignment allows this. Instead we checke
 | T6 | Add a refund of 150,000 cents to booking 2, which has 180,000 charged and 90,000 already refunded. | `Over-refund blocked on booking 2: refunds (90000 + 150000) exceed total charged (180000)` |
 | T7 | Add one more `STANDARD` / `REGULAR` tariff for stops 1 → 2 of route 1 with an overlapping period. | `Overlapping tariff window for route 1, stops 1->2, tier STANDARD, class REGULAR` |
 | T8 | Create a trip with coach 5, which has the status `MAINTENANCE`. | `Coach 5 is in status MAINTENANCE and cannot be assigned to an active trip` |
+| T9 | Change leg 1 of trip 102 so that it ends at stop 4 instead of stop 2. | `Leg 1 of trip 102 must go from stop 1 to stop 2, as on route 1` |
+| T10 | Change the amount of payment 1, which is already processed. | `Payment 1 is already SUCCEEDED and cannot be changed` |
+| T11 | Delete payment 1. | `Payment 1 cannot be deleted: payments are append-only` |
+| T12 | Reserve seat 2A on leg 2 of trip 102 for the ticket issued in TX-1. The seat is taken on this leg by ticket 5. | `duplicate key value violates unique constraint "seat_allocations_pkey"` |
 
 ## 2. AI Usage Appendix
 
@@ -1254,4 +1271,4 @@ The second review was most useful for rules that involve several tables: carrier
 - Alternatives: (A) natural keys everywhere, for example `license_plate` or `document_number` as a primary key; (B) a `route_versions` table between `routes` and `route_stops`, `route_tariffs`, `trips`.
 - Why not the alternatives:
   - (A) License plates and passport numbers change. If they were primary keys, every change would have to be propagated to large child tables such as `tickets` and `trips`. In link tables, on the contrary, the composite key is exactly the uniqueness rule we need, and a surrogate id would add nothing.
-  - (B) `trip_legs` already stores the stops and the scheduled times of every trip, so the history of past trips does not depend on the current state of the route. Route versions would add a join to every search query (Q2), while the stops of an intercity route change rarely.
+  - (B) `trip_legs` already stores the stops and the scheduled times of every trip (a trigger checks the stops against the route when a leg is written), so the history of past trips does not depend on the current state of the route. Route versions would add a join to every search query (Q2), while the stops of an intercity route change rarely.
