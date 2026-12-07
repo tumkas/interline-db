@@ -79,8 +79,8 @@ INSERT INTO drivers (driver_id, carrier_id, full_name, license_number, license_e
 (3, 2, 'Sergey Morozov',  '52-BB-200301', '2029-08-20', '+7-920-200-0001');
 
 INSERT INTO routes (route_id, carrier_id, route_code, route_name) VALUES
-(1, 1, 'M11-EXP', 'Moscow – Tver – Veliky Novgorod – Saint Petersburg'),
-(2, 2, 'M7-VLG',  'Moscow – Vladimir – Nizhny Novgorod');
+(1, 1, 'M11-EXP', 'Moscow - Tver - Veliky Novgorod - Saint Petersburg'),
+(2, 2, 'M7-VLG',  'Moscow - Vladimir - Nizhny Novgorod');
 
 INSERT INTO route_stops (route_id, stop_seq, stop_id, distance_from_origin_km, offset_arrival_min, offset_departure_min) VALUES
 (1, 1, 1,   0.00,   0,   0),
@@ -92,7 +92,6 @@ INSERT INTO route_stops (route_id, stop_seq, stop_id, distance_from_origin_km, o
 (2, 3, 7, 424.50, 360, 360);
 
 INSERT INTO route_tariffs (tariff_id, route_id, from_stop_seq, to_stop_seq, fare_tier, seat_class, price_cents, currency_code, effective_from, effective_to) VALUES
-
 (1,  1, 1, 2, 'STANDARD', 'REGULAR',       90000,  'RUB', '2026-01-01 00:00+03', NULL),
 (2,  1, 1, 2, 'FLEX',     'REGULAR',       115000, 'RUB', '2026-01-01 00:00+03', NULL),
 (3,  1, 1, 2, 'STANDARD', 'EXTRA_LEGROOM', 120000, 'RUB', '2026-01-01 00:00+03', NULL),
@@ -118,7 +117,6 @@ INSERT INTO trips (trip_id, route_id, coach_id, primary_driver_id, scheduled_dep
 (104, 2, 4, 3, '2026-12-01 09:30+03', '2026-12-01 15:30+03', 'SCHEDULED');
 
 INSERT INTO trip_legs (trip_id, leg_seq, from_stop_id, to_stop_id, scheduled_leg_dep_at, scheduled_leg_arr_at, actual_leg_dep_at, actual_leg_arr_at) VALUES
-
 (101, 1, 1, 2, '2026-11-25 08:00+03', '2026-11-25 10:20+03', '2026-11-25 08:02+03', '2026-11-25 10:24+03'),
 (101, 2, 2, 3, '2026-11-25 10:35+03', '2026-11-25 14:50+03', '2026-11-25 10:38+03', '2026-11-25 15:02+03'),
 (101, 3, 3, 4, '2026-11-25 15:05+03', '2026-11-25 17:20+03', '2026-11-25 15:10+03', '2026-11-25 17:28+03'),
@@ -148,7 +146,6 @@ INSERT INTO bookings (booking_id, booking_reference, buyer_passenger_id, contact
 (4, 'IL-2026-D4004', 2, 'd.kurbatov@hse.ru',  'PARTIALLY_REFUNDED', 'RUB', '2026-11-26 18:30+03');
 
 INSERT INTO tickets (ticket_id, booking_id, trip_id, passenger_id, seat_id, tariff_id, board_leg_seq, alight_leg_seq, fare_tier, seat_class, fare_amount_cents, currency_code, ticket_status, issued_at, cancelled_at) VALUES
-
 (1, 1, 101, 1, 1, 8, 1, 3, 'FLEX',     'EXTRA_LEGROOM', 340000, 'RUB', 'BOARDED',  '2026-11-20 12:01+03', NULL),
 (2, 1, 101, 2, 2, 8, 1, 3, 'FLEX',     'EXTRA_LEGROOM', 340000, 'RUB', 'BOARDED',  '2026-11-20 12:01+03', NULL),
 

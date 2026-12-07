@@ -8,6 +8,7 @@ CREATE TABLE cities (
     region_name   VARCHAR(120) NOT NULL,
     country_code  CHAR(2)      NOT NULL CHECK (country_code ~ '^[A-Z]{2}$'),
     timezone_name VARCHAR(64)  NOT NULL,
+
     CONSTRAINT uq_cities_identity UNIQUE (city_name, region_name, country_code)
 );
 
@@ -19,6 +20,7 @@ CREATE TABLE stops (
     latitude   NUMERIC(9,6) NOT NULL CHECK (latitude BETWEEN -90 AND 90),
     longitude  NUMERIC(9,6) NOT NULL CHECK (longitude BETWEEN -180 AND 180),
     is_active  BOOLEAN      NOT NULL DEFAULT TRUE,
+
     CONSTRAINT uq_stops_city_name UNIQUE (city_id, stop_name)
 );
 
@@ -35,6 +37,7 @@ CREATE TABLE coach_models (
     manufacturer        VARCHAR(80) NOT NULL,
     model_name          VARCHAR(80) NOT NULL,
     luggage_capacity_kg INTEGER     NOT NULL CHECK (luggage_capacity_kg >= 0),
+
     CONSTRAINT uq_coach_models_name UNIQUE (manufacturer, model_name)
 );
 
@@ -47,6 +50,7 @@ CREATE TABLE amenities (
 CREATE TABLE coach_model_amenities (
     model_id     BIGINT      NOT NULL REFERENCES coach_models(model_id) ON DELETE CASCADE,
     amenity_code VARCHAR(32) NOT NULL REFERENCES amenities(amenity_code) ON DELETE RESTRICT,
+
     PRIMARY KEY (model_id, amenity_code)
 );
 
@@ -61,6 +65,7 @@ CREATE TABLE coach_model_certifications (
     cert_code   VARCHAR(32) NOT NULL REFERENCES safety_certifications(cert_code) ON DELETE RESTRICT,
     valid_from  DATE        NOT NULL,
     valid_until DATE,
+
     PRIMARY KEY (model_id, cert_code, valid_from),
     CONSTRAINT chk_cert_validity CHECK (valid_until IS NULL OR valid_until > valid_from)
 );
@@ -72,6 +77,7 @@ CREATE TABLE seats (
     deck_number      SMALLINT    NOT NULL DEFAULT 1 CHECK (deck_number IN (1, 2)),
     seat_type        VARCHAR(16) NOT NULL CHECK (seat_type IN ('WINDOW', 'AISLE', 'ACCESSIBLE')),
     is_extra_legroom BOOLEAN     NOT NULL DEFAULT FALSE,
+
     CONSTRAINT uq_seats_model_number UNIQUE (model_id, seat_number)
 );
 
@@ -111,6 +117,7 @@ CREATE TABLE route_stops (
     distance_from_origin_km NUMERIC(7,2) NOT NULL CHECK (distance_from_origin_km >= 0),
     offset_arrival_min      INTEGER      NOT NULL CHECK (offset_arrival_min >= 0),
     offset_departure_min    INTEGER      NOT NULL CHECK (offset_departure_min >= offset_arrival_min),
+
     PRIMARY KEY (route_id, stop_seq),
     CONSTRAINT uq_route_stops_no_loop UNIQUE (route_id, stop_id),
     CONSTRAINT chk_origin_zero_metrics CHECK (
@@ -129,6 +136,7 @@ CREATE TABLE route_tariffs (
     currency_code  CHAR(3)     NOT NULL DEFAULT 'RUB' CHECK (currency_code ~ '^[A-Z]{3}$'),
     effective_from TIMESTAMPTZ NOT NULL,
     effective_to   TIMESTAMPTZ,
+
     CONSTRAINT chk_tariff_direction CHECK (from_stop_seq < to_stop_seq),
     CONSTRAINT chk_tariff_window    CHECK (effective_to IS NULL OR effective_to > effective_from),
     CONSTRAINT fk_tariff_from_stop  FOREIGN KEY (route_id, from_stop_seq)
@@ -147,6 +155,7 @@ CREATE TABLE trips (
     status                 VARCHAR(16) NOT NULL DEFAULT 'SCHEDULED'
                            CHECK (status IN ('SCHEDULED', 'BOARDING', 'DEPARTED', 'COMPLETED', 'CANCELLED')),
     created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
     CONSTRAINT chk_trip_time_order CHECK (scheduled_arrival_at > scheduled_departure_at)
 );
 
@@ -159,6 +168,7 @@ CREATE TABLE trip_legs (
     scheduled_leg_arr_at TIMESTAMPTZ NOT NULL,
     actual_leg_dep_at    TIMESTAMPTZ,
     actual_leg_arr_at    TIMESTAMPTZ,
+
     PRIMARY KEY (trip_id, leg_seq),
     CONSTRAINT chk_leg_distinct_stops CHECK (from_stop_id <> to_stop_id),
     CONSTRAINT chk_leg_sched_order    CHECK (scheduled_leg_arr_at > scheduled_leg_dep_at),
@@ -179,6 +189,7 @@ CREATE TABLE passengers (
     document_number          VARCHAR(40)  NOT NULL,
     date_of_birth            DATE         NOT NULL CHECK (date_of_birth <= CURRENT_DATE),
     created_at               TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
     CONSTRAINT uq_passengers_document
         UNIQUE (document_type, document_issuing_country, document_number)
 );
@@ -197,6 +208,7 @@ CREATE TABLE bookings (
     currency_code      CHAR(3)      NOT NULL DEFAULT 'RUB' CHECK (currency_code ~ '^[A-Z]{3}$'),
     created_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     expires_at         TIMESTAMPTZ,
+
     CONSTRAINT uq_bookings_id_currency UNIQUE (booking_id, currency_code),
     CONSTRAINT chk_booking_expiry CHECK (
         (booking_status = 'PENDING' AND expires_at IS NOT NULL AND expires_at > created_at)
@@ -221,6 +233,7 @@ CREATE TABLE tickets (
                       CHECK (ticket_status IN ('RESERVED', 'ISSUED', 'BOARDED', 'CANCELLED', 'REFUNDED')),
     issued_at         TIMESTAMPTZ,
     cancelled_at      TIMESTAMPTZ,
+
     CONSTRAINT chk_ticket_leg_range CHECK (board_leg_seq >= 1 AND alight_leg_seq >= board_leg_seq),
     CONSTRAINT chk_ticket_lifecycle_ts CHECK (
         (ticket_status IN ('ISSUED', 'BOARDED') AND issued_at IS NOT NULL AND cancelled_at IS NULL)
@@ -242,6 +255,7 @@ CREATE TABLE seat_allocations (
     leg_seq   SMALLINT NOT NULL,
     seat_id   BIGINT   NOT NULL REFERENCES seats(seat_id) ON DELETE RESTRICT,
     ticket_id BIGINT   NOT NULL,
+
     PRIMARY KEY (trip_id, leg_seq, seat_id),
     CONSTRAINT uq_seat_alloc_ticket_leg UNIQUE (ticket_id, leg_seq),
     CONSTRAINT fk_seat_alloc_trip_leg
@@ -262,6 +276,7 @@ CREATE TABLE payments (
     payment_status VARCHAR(16)  NOT NULL CHECK (payment_status IN ('INITIATED', 'SUCCEEDED', 'FAILED')),
     created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     processed_at   TIMESTAMPTZ,
+
     CONSTRAINT chk_payment_processed_ts CHECK (
         (payment_status = 'INITIATED' AND processed_at IS NULL)
         OR (payment_status IN ('SUCCEEDED', 'FAILED') AND processed_at IS NOT NULL AND processed_at >= created_at)
@@ -286,9 +301,10 @@ BEGIN
 
     IF FOUND THEN
         IF NEW.distance_from_origin_km <= v_prev.distance_from_origin_km THEN
-            RAISE EXCEPTION 'route_stops monotonicity violation: distance (%.2f) must exceed previous stop (%.2f)',
+            RAISE EXCEPTION 'route_stops monotonicity violation: distance (% km) must exceed previous stop (% km)',
                 NEW.distance_from_origin_km, v_prev.distance_from_origin_km;
         END IF;
+
         IF NEW.offset_arrival_min <= v_prev.offset_departure_min THEN
             RAISE EXCEPTION 'route_stops monotonicity violation: arrival offset (% min) must exceed previous departure (% min)',
                 NEW.offset_arrival_min, v_prev.offset_departure_min;
@@ -303,9 +319,10 @@ BEGIN
 
     IF FOUND THEN
         IF NEW.distance_from_origin_km >= v_next.distance_from_origin_km THEN
-            RAISE EXCEPTION 'route_stops monotonicity violation: distance (%.2f) must be less than next stop (%.2f)',
+            RAISE EXCEPTION 'route_stops monotonicity violation: distance (% km) must be less than next stop (% km)',
                 NEW.distance_from_origin_km, v_next.distance_from_origin_km;
         END IF;
+
         IF NEW.offset_departure_min >= v_next.offset_arrival_min THEN
             RAISE EXCEPTION 'route_stops monotonicity violation: departure offset (% min) must precede next arrival (% min)',
                 NEW.offset_departure_min, v_next.offset_arrival_min;
@@ -339,6 +356,7 @@ BEGIN
         RAISE EXCEPTION 'Overlapping tariff window for route %, stops %->%, tier %, class %',
             NEW.route_id, NEW.from_stop_seq, NEW.to_stop_seq, NEW.fare_tier, NEW.seat_class;
     END IF;
+
     RETURN NEW;
 END;
 $$;
@@ -379,9 +397,11 @@ BEGIN
         IF NOT v_route_active THEN
             RAISE EXCEPTION 'Cannot schedule trip on inactive route %', NEW.route_id;
         END IF;
+
         IF v_coach_status <> 'ACTIVE' THEN
             RAISE EXCEPTION 'Coach % is in status % and cannot be assigned to an active trip', NEW.coach_id, v_coach_status;
         END IF;
+
         IF NOT v_driver_active OR v_driver_expiry < NEW.scheduled_arrival_at::DATE THEN
             RAISE EXCEPTION 'Driver % is inactive or license expires (%) before trip arrival',
                 NEW.primary_driver_id, v_driver_expiry;
@@ -414,6 +434,7 @@ BEGIN
 
     IF TG_OP = 'UPDATE' AND OLD.coach_id <> NEW.coach_id THEN
         SELECT model_id INTO v_old_model FROM coaches WHERE coach_id = OLD.coach_id;
+
         IF v_old_model <> v_coach_model AND EXISTS (
             SELECT 1 FROM tickets
             WHERE trip_id = NEW.trip_id
@@ -490,6 +511,7 @@ BEGIN
        AND OLD.ticket_status NOT IN ('CANCELLED', 'REFUNDED') THEN
         DELETE FROM seat_allocations WHERE ticket_id = NEW.ticket_id;
     END IF;
+
     RETURN NEW;
 END;
 $$;
@@ -532,7 +554,6 @@ DECLARE
     v_refunded BIGINT;
 BEGIN
     IF NEW.payment_type = 'REFUND' AND NEW.payment_status = 'SUCCEEDED' THEN
-
         PERFORM 1 FROM bookings WHERE booking_id = NEW.booking_id FOR UPDATE;
 
         SELECT COALESCE(SUM(amount_cents), 0) INTO v_charged
@@ -553,6 +574,7 @@ BEGIN
                 NEW.booking_id, v_refunded, NEW.amount_cents, v_charged;
         END IF;
     END IF;
+
     RETURN NEW;
 END;
 $$;
@@ -564,16 +586,20 @@ FOR EACH ROW EXECUTE FUNCTION fn_validate_refund_cap();
 CREATE INDEX idx_stops_city            ON stops (city_id) WHERE is_active = TRUE;
 CREATE INDEX idx_route_stops_stop      ON route_stops (stop_id, route_id, stop_seq);
 CREATE INDEX idx_tariffs_lookup        ON route_tariffs (route_id, from_stop_seq, to_stop_seq, fare_tier, seat_class, effective_from);
+
 CREATE INDEX idx_trips_route_dep       ON trips (route_id, scheduled_departure_at)
     INCLUDE (status, coach_id) WHERE status IN ('SCHEDULED', 'BOARDING');
 CREATE INDEX idx_trips_coach_time      ON trips (coach_id, scheduled_departure_at) WHERE status <> 'CANCELLED';
 CREATE INDEX idx_trips_driver_time     ON trips (primary_driver_id, scheduled_departure_at) WHERE status <> 'CANCELLED';
+
 CREATE INDEX idx_bookings_pending_exp  ON bookings (expires_at) WHERE booking_status = 'PENDING';
 CREATE INDEX idx_bookings_buyer        ON bookings (buyer_passenger_id, created_at DESC);
+
 CREATE INDEX idx_tickets_booking       ON tickets (booking_id);
 CREATE INDEX idx_tickets_trip_status   ON tickets (trip_id, ticket_status)
     INCLUDE (seat_id, board_leg_seq, alight_leg_seq);
 CREATE INDEX idx_tickets_passenger     ON tickets (passenger_id);
+
 CREATE INDEX idx_payments_booking      ON payments (booking_id, payment_type, payment_status);
 
 CREATE OR REPLACE VIEW v_coach_model_capacity AS
@@ -584,8 +610,10 @@ SELECT
     COUNT(s.seat_id)::INTEGER                                            AS seat_capacity,
     COUNT(s.seat_id) FILTER (WHERE s.is_extra_legroom)::INTEGER          AS extra_legroom_seats,
     COUNT(s.seat_id) FILTER (WHERE s.seat_type = 'ACCESSIBLE')::INTEGER  AS accessible_seats
+
 FROM coach_models cm
 LEFT JOIN seats s ON s.model_id = cm.model_id
+
 GROUP BY cm.model_id, cm.manufacturer, cm.model_name;
 
 CREATE OR REPLACE VIEW v_booking_financial_summary AS
@@ -600,7 +628,9 @@ SELECT
     COALESCE(pm.total_refunded_cents, 0)        AS total_refunded_cents,
     COALESCE(pm.total_charged_cents, 0)
         - COALESCE(pm.total_refunded_cents, 0)  AS net_paid_cents
+
 FROM bookings b
+
 LEFT JOIN (
     SELECT
         booking_id,
@@ -609,6 +639,7 @@ LEFT JOIN (
     FROM tickets
     GROUP BY booking_id
 ) tk ON tk.booking_id = b.booking_id
+
 LEFT JOIN (
     SELECT
         booking_id,

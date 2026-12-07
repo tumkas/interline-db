@@ -18,6 +18,7 @@ WITH matching_segments AS (
         rs_to.stop_seq         AS alight_seq,
         s_from.stop_name       AS origin_stop,
         s_to.stop_name         AS dest_stop
+
     FROM routes r
     JOIN carriers    cr      ON cr.carrier_id = r.carrier_id AND cr.is_active
     JOIN route_stops rs_from ON rs_from.route_id = r.route_id
@@ -27,10 +28,12 @@ WITH matching_segments AS (
     JOIN stops       s_to    ON s_to.stop_id   = rs_to.stop_id   AND s_to.is_active
     JOIN cities      c_from  ON c_from.city_id = s_from.city_id
     JOIN cities      c_to    ON c_to.city_id   = s_to.city_id
+
     WHERE r.is_active
       AND c_from.city_name = 'Moscow'
       AND c_to.city_name   = 'Saint Petersburg'
 )
+
 SELECT
     t.trip_id,
     ms.route_code,
@@ -55,12 +58,14 @@ SELECT
           AND rt.effective_from <= NOW()
           AND (rt.effective_to IS NULL OR rt.effective_to > NOW())
     ) / 100.0, 2)                                          AS min_price_rub
+
 FROM matching_segments ms
 JOIN trips        t         ON t.route_id = ms.route_id
 JOIN coaches      ch        ON ch.coach_id = t.coach_id
 JOIN coach_models cm        ON cm.model_id = ch.model_id
 JOIN trip_legs    tl_board  ON tl_board.trip_id = t.trip_id AND tl_board.leg_seq = ms.board_seq
 JOIN trip_legs    tl_alight ON tl_alight.trip_id = t.trip_id AND tl_alight.leg_seq = ms.alight_seq - 1
+
 WHERE t.status IN ('SCHEDULED', 'BOARDING')
   AND tl_board.scheduled_leg_dep_at >= '2026-12-01 00:00+03'
   AND tl_board.scheduled_leg_dep_at <  '2026-12-02 00:00+03'
@@ -72,9 +77,11 @@ SELECT
     s.seat_number,
     s.seat_type,
     s.is_extra_legroom
+
 FROM trips t
 JOIN coaches c ON c.coach_id = t.coach_id
 JOIN seats   s ON s.model_id = c.model_id
+
 WHERE t.trip_id = 102
   AND t.status IN ('SCHEDULED', 'BOARDING')
   AND EXISTS (SELECT 1 FROM trip_legs tl WHERE tl.trip_id = t.trip_id AND tl.leg_seq = 2)
@@ -129,22 +136,28 @@ WITH trip_capacity AS (
         t.route_id,
         r.route_code,
         cap.seat_capacity
+
     FROM trips t
-    JOIN routes r                  ON r.route_id = t.route_id
-    JOIN coaches c                 ON c.coach_id = t.coach_id
+    JOIN routes                 r   ON r.route_id   = t.route_id
+    JOIN coaches                c   ON c.coach_id   = t.coach_id
     JOIN v_coach_model_capacity cap ON cap.model_id = c.model_id
+
     WHERE t.status IN ('SCHEDULED', 'BOARDING', 'DEPARTED', 'COMPLETED')
 ),
+
 leg_occupancy AS (
     SELECT
         sa.trip_id,
         sa.leg_seq,
         COUNT(*) AS occupied_seats
+
     FROM seat_allocations sa
     JOIN tickets tk ON tk.ticket_id = sa.ticket_id
+
     WHERE tk.ticket_status IN ('ISSUED', 'BOARDED')
     GROUP BY sa.trip_id, sa.leg_seq
 ),
+
 route_leg_stats AS (
     SELECT
         tc.route_id,
@@ -160,13 +173,16 @@ route_leg_stats AS (
             / NULLIF(SUM(tc.seat_capacity), 0),
             2
         )                                                      AS load_factor_pct
+
     FROM trip_capacity tc
-    JOIN trip_legs tl        ON tl.trip_id = tc.trip_id
-    JOIN stops     s_from    ON s_from.stop_id = tl.from_stop_id
-    JOIN stops     s_to      ON s_to.stop_id   = tl.to_stop_id
+    JOIN trip_legs tl          ON tl.trip_id     = tc.trip_id
+    JOIN stops     s_from      ON s_from.stop_id = tl.from_stop_id
+    JOIN stops     s_to        ON s_to.stop_id   = tl.to_stop_id
     LEFT JOIN leg_occupancy lo ON lo.trip_id = tl.trip_id AND lo.leg_seq = tl.leg_seq
+
     GROUP BY tc.route_id, tc.route_code, tl.leg_seq, s_from.stop_name, s_to.stop_name
 )
+
 SELECT
     route_code,
     leg_seq,
@@ -177,6 +193,7 @@ SELECT
     total_capacity,
     load_factor_pct,
     RANK() OVER (PARTITION BY route_id ORDER BY load_factor_pct DESC) AS bottleneck_rank
+
 FROM route_leg_stats
 ORDER BY route_code, leg_seq;
 
@@ -188,14 +205,17 @@ WITH leg_delays AS (
         tl.leg_seq,
         s_from.stop_name || ' -> ' || s_to.stop_name           AS segment_label,
         ROUND(EXTRACT(EPOCH FROM (tl.actual_leg_arr_at - tl.scheduled_leg_arr_at)) / 60.0, 1) AS arr_delay_min
+
     FROM trip_legs tl
     JOIN trips    t      ON t.trip_id    = tl.trip_id
     JOIN routes   r      ON r.route_id   = t.route_id
     JOIN carriers cr     ON cr.carrier_id = r.carrier_id
     JOIN stops    s_from ON s_from.stop_id = tl.from_stop_id
     JOIN stops    s_to   ON s_to.stop_id   = tl.to_stop_id
+
     WHERE tl.actual_leg_arr_at IS NOT NULL
 )
+
 SELECT
     carrier_name,
     route_code,
@@ -209,6 +229,7 @@ SELECT
     )                                                          AS incremental_delay_min,
     ROUND(AVG(arr_delay_min) OVER (PARTITION BY trip_id), 1)   AS trip_avg_delay_min,
     CASE WHEN arr_delay_min <= 10.0 THEN 'ON_TIME' ELSE 'DELAYED' END AS sla_status
+
 FROM leg_delays
 ORDER BY trip_id, leg_seq;
 
@@ -221,9 +242,10 @@ WITH route_financials AS (
         SUM(tk.fare_amount_cents)                              AS gross_ticket_cents,
         COALESCE(SUM(rf.refunded_cents), 0)                    AS refunded_cents,
         SUM(tk.fare_amount_cents) - COALESCE(SUM(rf.refunded_cents), 0) AS net_revenue_cents
+
     FROM tickets tk
-    JOIN trips    t  ON t.trip_id    = tk.trip_id
-    JOIN routes   r  ON r.route_id   = t.route_id
+    JOIN trips    t  ON t.trip_id     = tk.trip_id
+    JOIN routes   r  ON r.route_id    = t.route_id
     JOIN carriers cr ON cr.carrier_id = r.carrier_id
     LEFT JOIN (
         SELECT ticket_id, SUM(amount_cents) AS refunded_cents
@@ -231,9 +253,11 @@ WITH route_financials AS (
         WHERE payment_type = 'REFUND' AND payment_status = 'SUCCEEDED' AND ticket_id IS NOT NULL
         GROUP BY ticket_id
     ) rf ON rf.ticket_id = tk.ticket_id
+
     WHERE tk.ticket_status <> 'RESERVED'
     GROUP BY cr.legal_name, r.route_code
 )
+
 SELECT
     carrier_name,
     route_code,
@@ -247,6 +271,7 @@ SELECT
         100.0 * net_revenue_cents / NULLIF(SUM(net_revenue_cents) OVER (), 0),
         2
     )                                                          AS revenue_share_pct
+
 FROM route_financials
 ORDER BY net_revenue_cents DESC;
 
@@ -269,11 +294,13 @@ SELECT
           AND rt.fare_tier     = 'STANDARD'
           AND rt.seat_class    = CASE WHEN s.is_extra_legroom THEN 'EXTRA_LEGROOM' ELSE 'REGULAR' END
     )                                                          AS full_route_standard_rub
+
 FROM tickets tk
 JOIN trips      t  ON t.trip_id      = tk.trip_id
 JOIN routes     r  ON r.route_id     = t.route_id
 JOIN seats      s  ON s.seat_id      = tk.seat_id
 JOIN passengers p  ON p.passenger_id = tk.passenger_id
+
 WHERE tk.ticket_status IN ('ISSUED', 'BOARDED')
 GROUP BY t.trip_id, t.route_id, r.route_code, s.seat_id, s.seat_number, s.is_extra_legroom
 HAVING COUNT(DISTINCT tk.ticket_id) > 1
