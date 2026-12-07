@@ -1,0 +1,65 @@
+erDiagram
+    direction LR
+
+    Route_Draft {
+        bigint route_id PK
+        varchar route_code
+        varchar carrier_name
+        varchar carrier_phone
+        text stop_list_csv
+        text segment_prices_json
+    }
+
+    Stop_Location_Raw {
+        bigint stop_id PK
+        varchar stop_name
+        varchar city_name
+        varchar region_name
+        varchar timezone_name
+    }
+
+    Coach_Model_Spec_Raw {
+        bigint model_id PK
+        varchar amenity_code PK
+        varchar cert_code PK
+        varchar manufacturer
+        varchar model_name
+        smallint seat_capacity
+        int luggage_capacity_kg
+    }
+
+    Trip_Schedule_Raw {
+        bigint trip_id PK
+        bigint route_id FK
+        varchar coach_plate
+        bigint model_id FK
+        varchar driver_name
+        varchar driver_license
+        text leg_actual_times_csv
+    }
+
+    Booking_Ticket_Raw {
+        bigint ticket_id PK
+        bigint trip_id FK
+        varchar booking_ref
+        varchar passenger_name
+        varchar passenger_email
+        numeric total_booking_rub
+        varchar seat_number
+        varchar board_stop
+        varchar alight_stop
+        numeric fare_rub
+    }
+
+    Payment_Raw {
+        bigint payment_id PK
+        varchar booking_ref FK
+        varchar payment_type
+        numeric amount_rub
+        varchar provider_tx_id
+    }
+
+    Route_Draft ||--o{ Trip_Schedule_Raw : "is run as"
+    Coach_Model_Spec_Raw ||--o{ Trip_Schedule_Raw : "provides coach for"
+    Trip_Schedule_Raw ||--o{ Booking_Ticket_Raw : "sells"
+    Booking_Ticket_Raw ||--o{ Payment_Raw : "is paid by"

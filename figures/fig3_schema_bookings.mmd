@@ -1,0 +1,128 @@
+erDiagram
+    routes {
+        bigint route_id PK
+    }
+
+    coaches {
+        bigint coach_id PK
+    }
+
+    drivers {
+        bigint driver_id PK
+    }
+
+    stops {
+        bigint stop_id PK
+    }
+
+    seats {
+        bigint seat_id PK
+    }
+
+    route_tariffs {
+        bigint tariff_id PK
+    }
+
+    trips {
+        bigint trip_id PK
+        bigint route_id FK
+        bigint coach_id FK
+        bigint primary_driver_id FK
+        timestamptz scheduled_departure_at
+        timestamptz scheduled_arrival_at
+        varchar status
+        timestamptz created_at
+    }
+
+    trip_legs {
+        bigint trip_id PK, FK
+        smallint leg_seq PK
+        bigint from_stop_id FK
+        bigint to_stop_id FK
+        timestamptz scheduled_leg_dep_at
+        timestamptz scheduled_leg_arr_at
+        timestamptz actual_leg_dep_at
+        timestamptz actual_leg_arr_at
+    }
+
+    passengers {
+        bigint passenger_id PK
+        varchar full_name
+        varchar email
+        varchar phone
+        varchar document_type
+        char document_issuing_country
+        varchar document_number
+        date date_of_birth
+        timestamptz created_at
+    }
+
+    bookings {
+        bigint booking_id PK
+        varchar booking_reference UK
+        bigint buyer_passenger_id FK
+        varchar contact_email
+        varchar booking_status
+        char currency_code
+        timestamptz created_at
+        timestamptz expires_at
+    }
+
+    tickets {
+        bigint ticket_id PK
+        bigint booking_id FK
+        bigint trip_id FK
+        bigint passenger_id FK
+        bigint seat_id FK
+        bigint tariff_id FK
+        smallint board_leg_seq FK
+        smallint alight_leg_seq FK
+        varchar fare_tier
+        varchar seat_class
+        int fare_amount_cents
+        char currency_code FK
+        varchar ticket_status
+        timestamptz issued_at
+        timestamptz cancelled_at
+    }
+
+    seat_allocations {
+        bigint trip_id PK, FK
+        smallint leg_seq PK, FK
+        bigint seat_id PK, FK
+        bigint ticket_id FK
+    }
+
+    payments {
+        bigint payment_id PK
+        bigint booking_id FK
+        bigint ticket_id FK
+        varchar payment_type
+        int amount_cents
+        char currency_code FK
+        varchar payment_method
+        varchar provider_tx_id UK
+        varchar payment_status
+        timestamptz created_at
+        timestamptz processed_at
+    }
+
+    routes ||--o{ trips : "route_id"
+    coaches ||--o{ trips : "coach_id"
+    drivers ||--o{ trips : "primary_driver_id"
+    trips ||--o{ trip_legs : "trip_id"
+    stops ||--o{ trip_legs : "from_stop_id"
+    stops ||--o{ trip_legs : "to_stop_id"
+    passengers ||--o{ bookings : "buyer_passenger_id"
+    passengers ||--o{ tickets : "passenger_id"
+    bookings ||--o{ tickets : "booking_id, currency_code"
+    trips ||--o{ tickets : "trip_id"
+    trip_legs ||--o{ tickets : "trip_id, board_leg_seq"
+    trip_legs ||--o{ tickets : "trip_id, alight_leg_seq"
+    seats ||--o{ tickets : "seat_id"
+    route_tariffs ||--o{ tickets : "tariff_id"
+    tickets ||--o{ seat_allocations : "ticket_id, trip_id, seat_id"
+    trip_legs ||--o{ seat_allocations : "trip_id, leg_seq"
+    seats ||--o{ seat_allocations : "seat_id"
+    bookings ||--o{ payments : "booking_id, currency_code"
+    tickets |o--o{ payments : "ticket_id, booking_id"

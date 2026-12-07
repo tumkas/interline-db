@@ -1,36 +1,32 @@
-# InterLine Database Project
+# InterLine
 
-Relational database design and PostgreSQL implementation for **InterLine**, an intercity coach scheduling, segment-based seat reservation, and ticketing platform.
+Database project for the DSBA Databases course (HSE University, Faculty of Computer Science, 2026/27).
 
-**Course:** DSBA Databases 26/27 (HSE University, Faculty of Computer Science)  
-**Team:** Georgy Kuznetsov, Daniil Kurbatov  
-**DBMS:** PostgreSQL 16+
+InterLine is a PostgreSQL database for selling tickets for intercity coaches. A route has intermediate stops, and one seat can be sold to different passengers on different parts of the route.
 
-## Repository Structure
+Team: Georgy Kuznetsov, Daniil Kurbatov
+
+## Files
 
 ```text
 .
-├── InterLine_DB_Group_Project.md     # Full project report (Markdown)
-├── InterLine_DB_Group_Project.pdf    # Typeset final submission (PDF)
-├── figures/
-│   ├── fig1_preliminary_er.png       # Preliminary data model and identified issues
-│   ├── fig2_normalized_schema.png    # Final 4NF / BCNF relational schema
-│   └── fig3_segment_seat_locking.png # Per-leg seat allocation example (Trip 102)
+├── InterLine_DB_Group_Project.md     # project report
+├── InterLine_DB_Group_Project.pdf    # the same report as PDF
+├── figures/                          # diagrams: Mermaid sources (.mmd) and PNG
+│   ├── fig1_preliminary_er           # preliminary schema
+│   ├── fig2_schema_reference         # final schema: geography, carriers, coaches, routes, tariffs
+│   └── fig3_schema_bookings          # final schema: trips, bookings, tickets, payments
 └── sql/
-    ├── 01_schema_ddl.sql             # 21 tables, constraints, 7 triggers, 12 indexes, 2 views
-    ├── 02_seed_data.sql              # Seed dataset (routes, coaches, trips, bookings, refunds)
-    ├── 03_queries_dml.sql            # 10 queries (6 CRUD + 4 analytical)
-    ├── 04_transactions.sql           # 3 ACID transaction workflows
-    └── 05_anomaly_demo.sql           # Under-normalized table anomaly demonstration
+    ├── 01_schema_ddl.sql             # 21 tables, 7 triggers, indexes, 2 views
+    ├── 02_seed_data.sql              # test data
+    ├── 03_queries_dml.sql            # 10 queries (Q1-Q10 in the report)
+    ├── 04_transactions.sql           # 3 transactions (TX-1, TX-2, TX-3 in the report)
+    └── 05_anomaly_demo.sql           # anomalies in a flat table
 ```
 
-## Key Design Points
+## How to run
 
-- **4NF / BCNF schema (21 tables, 2 views):** Separates independent coach model amenities and safety certifications (`model_id ->> amenity_code`, `model_id ->> cert_code`), removes derived redundancies (`seat_capacity`, `bookings.total_amount_cents`), and enforces cross-table carrier/model rules via triggers instead of transitive columns.
-- **Segment-based seat sharing:** Active seat occupancy is stored per elementary leg in `seat_allocations(trip_id, leg_seq, seat_id, ticket_id)` with `PRIMARY KEY (trip_id, leg_seq, seat_id)`, allowing non-overlapping passengers to share one seat while preventing double-booking without external extensions.
-- **Atomic workflows:** Covers multi-leg seat booking with payment capture (`TX-1`), partial ticket cancellation with automatic seat release and refund cap checks (`TX-2`), and same-model coach breakdown swaps (`TX-3`).
-
-## Running Locally with PostgreSQL
+PostgreSQL 16 or newer is needed. Run the scripts in this order, because each of them uses the data left by the previous ones:
 
 ```bash
 createdb interline
@@ -40,3 +36,7 @@ psql -d interline -f sql/03_queries_dml.sql
 psql -d interline -f sql/04_transactions.sql
 psql -d interline -f sql/05_anomaly_demo.sql
 ```
+
+The first script drops and recreates the schema `interline`, so the whole sequence can be repeated.
+
+The PNG diagrams are rendered from the `.mmd` files with [mermaid-cli](https://github.com/mermaid-js/mermaid-cli), for example `mmdc -i figures/fig1_preliminary_er.mmd -o figures/fig1_preliminary_er.png`.

@@ -1,0 +1,133 @@
+erDiagram
+    direction LR
+
+    cities {
+        bigint city_id PK
+        varchar city_name
+        varchar region_name
+        char country_code
+        varchar timezone_name
+    }
+
+    stops {
+        bigint stop_id PK
+        bigint city_id FK
+        varchar stop_name
+        varchar address
+        numeric latitude
+        numeric longitude
+        boolean is_active
+    }
+
+    carriers {
+        bigint carrier_id PK
+        varchar legal_name
+        varchar tax_id UK
+        varchar support_phone
+        boolean is_active
+    }
+
+    coach_models {
+        bigint model_id PK
+        varchar manufacturer
+        varchar model_name
+        int luggage_capacity_kg
+    }
+
+    amenities {
+        varchar amenity_code PK
+        varchar amenity_name UK
+        text description
+    }
+
+    coach_model_amenities {
+        bigint model_id PK, FK
+        varchar amenity_code PK, FK
+    }
+
+    safety_certifications {
+        varchar cert_code PK
+        varchar cert_name UK
+        varchar issuing_authority
+    }
+
+    coach_model_certifications {
+        bigint model_id PK, FK
+        varchar cert_code PK, FK
+        date valid_from PK
+        date valid_until
+    }
+
+    seats {
+        bigint seat_id PK
+        bigint model_id FK
+        varchar seat_number
+        smallint deck_number
+        varchar seat_type
+        boolean is_extra_legroom
+    }
+
+    coaches {
+        bigint coach_id PK
+        bigint carrier_id FK
+        bigint model_id FK
+        varchar license_plate UK
+        varchar vin UK
+        smallint manufacture_year
+        varchar status
+    }
+
+    drivers {
+        bigint driver_id PK
+        bigint carrier_id FK
+        varchar full_name
+        varchar license_number UK
+        date license_expiry_date
+        varchar phone
+        boolean is_active
+    }
+
+    routes {
+        bigint route_id PK
+        bigint carrier_id FK
+        varchar route_code UK
+        varchar route_name
+        boolean is_active
+    }
+
+    route_stops {
+        bigint route_id PK, FK
+        smallint stop_seq PK
+        bigint stop_id FK
+        numeric distance_from_origin_km
+        int offset_arrival_min
+        int offset_departure_min
+    }
+
+    route_tariffs {
+        bigint tariff_id PK
+        bigint route_id FK
+        smallint from_stop_seq FK
+        smallint to_stop_seq FK
+        varchar fare_tier
+        varchar seat_class
+        int price_cents
+        char currency_code
+        timestamptz effective_from
+        timestamptz effective_to
+    }
+
+    cities ||--o{ stops : "city_id"
+    carriers ||--o{ routes : "carrier_id"
+    carriers ||--o{ coaches : "carrier_id"
+    carriers ||--o{ drivers : "carrier_id"
+    coach_models ||--o{ coaches : "model_id"
+    coach_models ||--o{ seats : "model_id"
+    coach_models ||--o{ coach_model_amenities : "model_id"
+    amenities ||--o{ coach_model_amenities : "amenity_code"
+    coach_models ||--o{ coach_model_certifications : "model_id"
+    safety_certifications ||--o{ coach_model_certifications : "cert_code"
+    routes ||--o{ route_stops : "route_id"
+    stops ||--o{ route_stops : "stop_id"
+    route_stops ||--o{ route_tariffs : "route_id, from_stop_seq"
+    route_stops ||--o{ route_tariffs : "route_id, to_stop_seq"
