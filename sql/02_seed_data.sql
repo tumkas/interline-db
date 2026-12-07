@@ -139,11 +139,13 @@ INSERT INTO passengers (passenger_id, full_name, email, phone, document_type, do
 (4, 'Mikhail Sokolov',   NULL,                 NULL,              'BIRTH_CERT', 'RU', 'IV-AK-901234','2017-04-19'),
 (5, 'Ivan Petrov',       'i.petrov@yandex.ru', '+7-903-444-4444', 'PASSPORT',   'RU', '4615-555666', '1995-09-30');
 
-INSERT INTO bookings (booking_id, booking_reference, buyer_passenger_id, contact_email, booking_status, currency_code, created_at) VALUES
-(1, 'IL-2026-A1001', 1, 'g.kuznetsov@hse.ru', 'CONFIRMED',          'RUB', '2026-11-20 12:00+03'),
-(2, 'IL-2026-B2002', 3, 'e.sokolova@mail.ru', 'CONFIRMED',          'RUB', '2026-11-26 14:15+03'),
-(3, 'IL-2026-C3003', 5, 'i.petrov@yandex.ru', 'CONFIRMED',          'RUB', '2026-11-26 16:00+03'),
-(4, 'IL-2026-D4004', 2, 'd.kurbatov@hse.ru',  'PARTIALLY_REFUNDED', 'RUB', '2026-11-26 18:30+03');
+INSERT INTO bookings (booking_id, booking_reference, buyer_passenger_id, contact_email, booking_status, currency_code, created_at, expires_at) VALUES
+(1, 'IL-2026-A1001', 1, 'g.kuznetsov@hse.ru', 'CONFIRMED',          'RUB', '2026-11-20 12:00+03', NULL),
+(2, 'IL-2026-B2002', 3, 'e.sokolova@mail.ru', 'CONFIRMED',          'RUB', '2026-11-26 14:15+03', NULL),
+(3, 'IL-2026-C3003', 5, 'i.petrov@yandex.ru', 'CONFIRMED',          'RUB', '2026-11-26 16:00+03', NULL),
+(4, 'IL-2026-D4004', 2, 'd.kurbatov@hse.ru',  'PARTIALLY_REFUNDED', 'RUB', '2026-11-26 18:30+03', NULL),
+
+(5, 'IL-2026-F6006', 1, 'g.kuznetsov@hse.ru', 'PENDING',            'RUB', '2026-11-27 09:00+03', '2026-11-27 09:15+03');
 
 INSERT INTO tickets (ticket_id, booking_id, trip_id, passenger_id, seat_id, tariff_id, board_leg_seq, alight_leg_seq, fare_tier, seat_class, fare_amount_cents, currency_code, ticket_status, issued_at, cancelled_at) VALUES
 (1, 1, 101, 1, 1, 8, 1, 3, 'FLEX',     'EXTRA_LEGROOM', 340000, 'RUB', 'BOARDED',  '2026-11-20 12:01+03', NULL),
@@ -155,7 +157,9 @@ INSERT INTO tickets (ticket_id, booking_id, trip_id, passenger_id, seat_id, tari
 (5, 3, 102, 5, 5, 4, 2, 3, 'STANDARD', 'REGULAR',       190000, 'RUB', 'ISSUED',   '2026-11-26 16:02+03', NULL),
 
 (6, 4, 102, 2, 7, 6, 1, 3, 'STANDARD', 'REGULAR',       240000, 'RUB', 'REFUNDED', '2026-11-26 18:31+03', '2026-11-27 10:00+03'),
-(7, 4, 104, 2, 1, 11,1, 2, 'FLEX',     'EXTRA_LEGROOM', 235000, 'RUB', 'ISSUED',   '2026-11-26 18:31+03', NULL);
+(7, 4, 104, 2, 1, 11,1, 2, 'FLEX',     'EXTRA_LEGROOM', 235000, 'RUB', 'ISSUED',   '2026-11-26 18:31+03', NULL),
+
+(8, 5, 102, 1, 7, 4, 2, 3, 'STANDARD', 'REGULAR',       190000, 'RUB', 'RESERVED', NULL,                  NULL);
 
 INSERT INTO seat_allocations (trip_id, leg_seq, seat_id, ticket_id) VALUES
 (101, 1, 1, 1), (101, 2, 1, 1), (101, 3, 1, 1),
@@ -163,7 +167,8 @@ INSERT INTO seat_allocations (trip_id, leg_seq, seat_id, ticket_id) VALUES
 (102, 1, 5, 3),
 (102, 1, 6, 4),
 (102, 2, 5, 5), (102, 3, 5, 5),
-(104, 1, 1, 7), (104, 2, 1, 7);
+(104, 1, 1, 7), (104, 2, 1, 7),
+(102, 2, 7, 8), (102, 3, 7, 8);
 
 INSERT INTO payments (payment_id, booking_id, ticket_id, payment_type, amount_cents, currency_code, payment_method, provider_tx_id, payment_status, created_at, processed_at) VALUES
 (1, 1, NULL, 'CHARGE', 680000, 'RUB', 'CARD', 'PGW-TX-10001', 'SUCCEEDED', '2026-11-20 12:00+03', '2026-11-20 12:01+03'),

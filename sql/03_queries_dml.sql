@@ -115,14 +115,20 @@ WHERE tariff_id = 6
   AND effective_to IS NULL
 RETURNING tariff_id, route_id, from_stop_seq, to_stop_seq, price_cents, effective_from, effective_to;
 
+DELETE FROM tickets tk
+USING bookings b
+WHERE b.booking_id = tk.booking_id
+  AND tk.ticket_status = 'RESERVED'
+  AND b.booking_status = 'PENDING'
+  AND b.expires_at <= NOW()
+RETURNING tk.ticket_id, b.booking_reference, tk.trip_id, tk.seat_id, tk.board_leg_seq, tk.alight_leg_seq;
+
 DELETE FROM bookings b
 WHERE b.booking_status = 'PENDING'
   AND b.expires_at <= NOW()
   AND NOT EXISTS (
       SELECT 1 FROM payments p
       WHERE p.booking_id = b.booking_id
-        AND p.payment_type = 'CHARGE'
-        AND p.payment_status = 'SUCCEEDED'
   )
   AND NOT EXISTS (
       SELECT 1 FROM tickets tk

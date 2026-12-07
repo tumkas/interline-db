@@ -453,6 +453,39 @@ CREATE TRIGGER trg_validate_trip_scheduling
 BEFORE INSERT OR UPDATE ON trips
 FOR EACH ROW EXECUTE FUNCTION fn_validate_trip_scheduling();
 
+CREATE OR REPLACE FUNCTION fn_validate_trip_leg_stops()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    v_route_id  BIGINT;
+    v_from_stop BIGINT;
+    v_to_stop   BIGINT;
+BEGIN
+    SELECT route_id INTO v_route_id
+    FROM trips WHERE trip_id = NEW.trip_id;
+
+    SELECT stop_id INTO v_from_stop
+    FROM route_stops WHERE route_id = v_route_id AND stop_seq = NEW.leg_seq;
+
+    SELECT stop_id INTO v_to_stop
+    FROM route_stops WHERE route_id = v_route_id AND stop_seq = NEW.leg_seq + 1;
+
+    IF v_from_stop IS NULL OR v_to_stop IS NULL THEN
+        RAISE EXCEPTION 'Trip % (route %) has no leg %', NEW.trip_id, v_route_id, NEW.leg_seq;
+    END IF;
+
+    IF NEW.from_stop_id <> v_from_stop OR NEW.to_stop_id <> v_to_stop THEN
+        RAISE EXCEPTION 'Leg % of trip % must go from stop % to stop %, as on route %',
+            NEW.leg_seq, NEW.trip_id, v_from_stop, v_to_stop, v_route_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_trip_leg_stops
+BEFORE INSERT OR UPDATE OF trip_id, leg_seq, from_stop_id, to_stop_id ON trip_legs
+FOR EACH ROW EXECUTE FUNCTION fn_validate_trip_leg_stops();
+
 CREATE OR REPLACE FUNCTION fn_validate_ticket_integrity()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 DECLARE
@@ -582,6 +615,33 @@ $$;
 CREATE TRIGGER trg_validate_refund_cap
 BEFORE INSERT OR UPDATE ON payments
 FOR EACH ROW EXECUTE FUNCTION fn_validate_refund_cap();
+
+CREATE OR REPLACE FUNCTION fn_protect_payment_ledger()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'Payment % cannot be deleted: payments are append-only', OLD.payment_id;
+    END IF;
+
+    IF OLD.payment_status <> 'INITIATED' THEN
+        RAISE EXCEPTION 'Payment % is already % and cannot be changed', OLD.payment_id, OLD.payment_status;
+    END IF;
+
+    IF ROW(NEW.payment_id, NEW.booking_id, NEW.ticket_id, NEW.payment_type, NEW.amount_cents,
+           NEW.currency_code, NEW.payment_method, NEW.provider_tx_id, NEW.created_at)
+       IS DISTINCT FROM
+       ROW(OLD.payment_id, OLD.booking_id, OLD.ticket_id, OLD.payment_type, OLD.amount_cents,
+           OLD.currency_code, OLD.payment_method, OLD.provider_tx_id, OLD.created_at) THEN
+        RAISE EXCEPTION 'Only the status of payment % can be changed', OLD.payment_id;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_protect_payment_ledger
+BEFORE UPDATE OR DELETE ON payments
+FOR EACH ROW EXECUTE FUNCTION fn_protect_payment_ledger();
 
 CREATE INDEX idx_stops_city            ON stops (city_id) WHERE is_active = TRUE;
 CREATE INDEX idx_route_stops_stop      ON route_stops (stop_id, route_id, stop_seq);

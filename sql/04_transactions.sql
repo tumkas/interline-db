@@ -7,6 +7,14 @@ FROM trips
 WHERE trip_id = 102
 FOR SHARE;
 
+DELETE FROM tickets tk
+USING bookings b
+WHERE b.booking_id = tk.booking_id
+  AND tk.trip_id = 102
+  AND tk.ticket_status = 'RESERVED'
+  AND b.booking_status = 'PENDING'
+  AND b.expires_at <= NOW();
+
 INSERT INTO bookings (
     booking_reference, buyer_passenger_id, contact_email,
     booking_status, currency_code, created_at
