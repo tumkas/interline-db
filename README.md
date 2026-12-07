@@ -4,7 +4,7 @@ Database project for the DSBA Databases course (HSE University, Faculty of Compu
 
 InterLine is a PostgreSQL database for selling tickets for intercity coaches. A route has intermediate stops, and one seat can be sold to different passengers on different parts of the route.
 
-Team: Georgy Kuznetsov, Daniil Kurbatov
+Team: Georgy Kuznetsov, Daniil Kurbatov, Dmitry Gusev
 
 ## Files
 

@@ -3,7 +3,7 @@
 Group project on relational database design and SQL
 
 - Course: DSBA Databases 26/27, HSE University, Faculty of Computer Science
-- Team: Georgy Kuznetsov (Кузнецов Георгий), Daniil Kurbatov (Курбатов Даниил)
+- Team: Georgy Kuznetsov (Кузнецов Георгий), Daniil Kurbatov (Курбатов Даниил), Dmitry Gusev (Гусев Дмитрий)
 - DBMS: PostgreSQL 16 or newer. The scripts were run on PostgreSQL 17.9 and on PGlite.
 - Date: November 27, 2026
 - Repository: <https://github.com/tumkas/interline-db> (this report, the scripts in `sql/`, the diagrams in `figures/`)
